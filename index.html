@@ -1245,7 +1245,7 @@
                         <div class="flex items-center justify-between gap-2 mb-2 text-lapis dark:text-gold-light">
                             <div class="flex items-center gap-2">
                                 <span class="w-2 h-2 rounded-full bg-turquoise inline-block"></span>
-                                <h3 class="font-title text-lg">تفسیر و تعبیر فال</h3>
+                                <h3 class="font-title text-lg">مفهوم غزل و برداشت فال</h3>
                             </div>
                             <button onclick="readInterpretationOnly()" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-turquoise/15 hover:bg-turquoise/25 text-turquoise dark:text-turquoise-light border border-turquoise/25 text-[10px] font-bold transition-colors cursor-pointer">
                                 <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -1255,7 +1255,7 @@
                             </button>
                         </div>
                         <p class="text-[13px] text-lapis-dark/90 dark:text-parchment/90 leading-loose text-justify">
-                            ${ghazal.interpretation}
+                            ${escapeHtml(ghazal.interpretation || 'برای این غزل هنوز خلاصه و برداشت اختصاصی ثبت نشده است.')}
                         </p>
                     </div>
 
@@ -1767,6 +1767,14 @@
             `;
         }
 
+        function normalizePoemSummary(value) {
+            return String(value || '')
+                .replace(/^\s*(?:هوش مصنوعی\s*[:：]\s*)/u, '')
+                .replace(/\r/g, '')
+                .replace(/[ \t]+\n/g, '\n')
+                .trim() || 'برای این غزل هنوز خلاصه و برداشت اختصاصی ثبت نشده است.';
+        }
+
         async function openGhazalByNumber(num, isFalMode = false) {
             const number = Number(num);
             const saved = HAFEZ_GHAZALS.find(g => g.number === number);
@@ -1820,7 +1828,7 @@
                     fullUrl: data.FullUrl || base.fullUrl,
                     matla: verses[0][0],
                     verses,
-                    interpretation: data.PoemSummary || 'برای این غزل شرح اختصاصی در برنامه ثبت نشده است.'
+                    interpretation: normalizePoemSummary(data.PoemSummary || data.poemSummary || data.Summary || data.summary || '')
                 };
                 divanPoemCache.set(number, ghazal);
                 if (status) status.textContent = 'تمام ۴۹۵ غزل در فهرست موجود است؛ متن غزل‌های انتخابی جداگانه دریافت می‌شود.';
