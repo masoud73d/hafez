@@ -873,6 +873,10 @@
                     showToast('پخش فایل صوتی گنجور ناموفق بود. اتصال اینترنت را بررسی کن.', true);
                 }
             });
+            ganjoorRequestId += 1;
+            ganjoorAudioPromise = null;
+            ganjoorAudioUrl = null;
+            ganjoorAudioForNumber = null;
             prepareGanjoorAudio(currentGhazal);
         }
 
@@ -880,57 +884,92 @@
         let ganjoorAudioPromise = null;
         let ganjoorAudioUrl = null;
         let ganjoorAudioForNumber = null;
+        let ganjoorRequestId = 0;
+
+        function normalizePoemText(value) {
+            return String(value || '')
+                .replace(/[ي]/g, 'ی').replace(/[ك]/g, 'ک')
+                .replace(/[\u064B-\u065F\u0670]/g, '')
+                .replace(/[،؛.!؟…ـ]/g, ' ')
+                .replace(/\s+/g, ' ').trim();
+        }
 
         async function prepareGanjoorAudio(ghazal) {
-            if (!ghazal || !audioPlayer) return;
+            if (!ghazal || !audioPlayer) return null;
             if (ganjoorAudioForNumber === ghazal.number && ganjoorAudioPromise) return ganjoorAudioPromise;
+
+            const requestId = ++ganjoorRequestId;
+            const playerForRequest = audioPlayer;
             ganjoorAudioForNumber = ghazal.number;
             ganjoorAudioUrl = null;
-            updateAudioUI(false, 'در حال جستجوی صدای گنجور…');
-            ganjoorAudioPromise = (async () => {
+            ganjoorAudioPromise = null;
+            updateAudioUI(false, 'در حال جستجوی صدای همین غزل…');
+
+            const task = (async () => {
                 try {
                     const poemUrl = '/hafez/ghazal/sh' + encodeURIComponent(ghazal.number);
                     const poemEndpoint = 'https://api.ganjoor.net/api/ganjoor/poem?url=' +
-                        encodeURIComponent(poemUrl) + '&recitations=true';
+                        encodeURIComponent(poemUrl) + '&recitations=false';
                     const poemResponse = await fetch(poemEndpoint, { method: 'GET', mode: 'cors', cache: 'no-store' });
                     if (!poemResponse.ok) throw new Error('Ganjoor poem API HTTP ' + poemResponse.status);
                     const poem = await poemResponse.json();
-                    let recitations = poem.recitations || poem.Recitations || [];
-                    if (!Array.isArray(recitations) || !recitations.length) {
-                        const poemId = poem.id || poem.Id;
-                        if (!poemId) throw new Error('Poem not found in Ganjoor');
-                        const recResponse = await fetch(
-                            'https://api.ganjoor.net/api/ganjoor/poem/' + encodeURIComponent(poemId) + '/recitations',
-                            { method: 'GET', mode: 'cors', cache: 'no-store' }
-                        );
-                        if (!recResponse.ok) throw new Error('Ganjoor recitations API HTTP ' + recResponse.status);
-                        const recData = await recResponse.json();
-                        recitations = Array.isArray(recData) ? recData : (recData.items || recData.Items || recData.recitations || []);
+
+                    const returnedUrl = String(poem.fullUrl || poem.FullUrl || '').replace(/^\/+/, '');
+                    if (returnedUrl && returnedUrl !== poemUrl.replace(/^\/+/, '')) {
+                        throw new Error('Ganjoor returned a different poem URL: ' + returnedUrl);
                     }
-                    const rec = recitations.find(item =>
-                        item && (item.mp3Url || item.Mp3Url || item.audioUrl || item.AudioUrl || item.id || item.Id)
+                    const poemId = poem.id || poem.Id;
+                    if (!poemId) throw new Error('Ganjoor poem ID missing');
+
+                    // دریافت خوانش‌ها فقط با شناسه همان شعر؛ از انتخاب صوت عمومی یا تصادفی جلوگیری می‌شود.
+                    const recResponse = await fetch(
+                        'https://api.ganjoor.net/api/ganjoor/poem/' + encodeURIComponent(poemId) + '/recitations',
+                        { method: 'GET', mode: 'cors', cache: 'no-store' }
                     );
+                    if (!recResponse.ok) throw new Error('Ganjoor recitations API HTTP ' + recResponse.status);
+                    const recData = await recResponse.json();
+                    let recitations = Array.isArray(recData) ? recData :
+                        (recData.items || recData.Items || recData.recitations || recData.Recitations || []);
+                    if (!Array.isArray(recitations)) recitations = [];
+
+                    const exactRecitations = recitations.filter(item => {
+                        if (!item) return false;
+                        const linkedPoemId = item.poemId ?? item.PoemId;
+                        const linkedPoemUrl = item.poemFullUrl || item.PoemFullUrl || item.fullUrl || item.FullUrl;
+                        if (linkedPoemId != null && Number(linkedPoemId) !== Number(poemId)) return false;
+                        if (linkedPoemUrl && String(linkedPoemUrl).replace(/^\/+/, '') !== poemUrl.replace(/^\/+/, '')) return false;
+                        return true;
+                    }).sort((a, b) => Number(a.audioOrder ?? a.AudioOrder ?? 999) - Number(b.audioOrder ?? b.AudioOrder ?? 999));
+
+                    const rec = exactRecitations.find(item => item.mp3Url || item.Mp3Url || item.id || item.Id);
+                    if (requestId !== ganjoorRequestId || !currentGhazal || currentGhazal.number !== ghazal.number) return null;
+
                     if (!rec) {
-                        updateAudioUI(false, 'برای این غزل صوتی ثبت نشده');
+                        updateAudioUI(false, 'برای این غزل فایل صوتی ثبت نشده');
                         return null;
                     }
+
                     const recId = rec.id || rec.Id;
-                    let audioUrl = rec.mp3Url || rec.Mp3Url || rec.audioUrl || rec.AudioUrl;
+                    let audioUrl = rec.mp3Url || rec.Mp3Url;
                     if (!audioUrl && recId) audioUrl = 'https://api.ganjoor.net/api/audio/file/' + encodeURIComponent(recId) + '.mp3';
-                    if (!audioUrl) throw new Error('Ganjoor recitation has no MP3 URL');
+                    if (!audioUrl) throw new Error('Ganjoor MP3 URL missing');
+
                     ganjoorAudioUrl = new URL(audioUrl, 'https://api.ganjoor.net/').href;
-                    audioPlayer.src = ganjoorAudioUrl;
-                    audioPlayer.load();
-                    updateAudioUI(false, 'صدای گنجور آماده پخش است');
+                    playerForRequest.src = ganjoorAudioUrl;
+                    playerForRequest.load();
+                    updateAudioUI(false, 'صدای همین غزل آماده پخش است');
                     return ganjoorAudioUrl;
                 } catch (error) {
-                    console.warn('Ganjoor audio lookup failed:', error);
-                    updateAudioUI(false, 'دریافت صدای گنجور ناموفق بود');
-                    showToast('ارتباط با سرویس صوتی گنجور برقرار نشد؛ کمی بعد دوباره امتحان کن.', true);
+                    if (requestId !== ganjoorRequestId) return null;
+                    console.warn('Ganjoor exact poem audio lookup failed:', error);
+                    updateAudioUI(false, 'صدای این غزل پیدا نشد');
+                    showToast('برای این غزل صدای منطبق پیدا نشد یا سرویس گنجور پاسخ نداد.', true);
                     return null;
                 }
             })();
-            return ganjoorAudioPromise;
+
+            ganjoorAudioPromise = task;
+            return task;
         }
 
         function toggleAudioPlayback() {
