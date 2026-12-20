@@ -1772,13 +1772,13 @@
             const number = Number(num);
             const saved = HAFEZ_GHAZALS.find(g => g.number === number);
             if (saved) {
-                showPoem(saved, false);
+                showPoem(saved, isFalMode);
                 return;
             }
 
             const cached = divanPoemCache.get(number);
             if (cached) {
-                showPoem(cached, false);
+                showPoem(cached, isFalMode);
                 return;
             }
 
@@ -1825,7 +1825,7 @@
                 };
                 divanPoemCache.set(number, ghazal);
                 if (status) status.textContent = 'تمام ۴۹۵ غزل در فهرست موجود است؛ متن غزل‌های انتخابی جداگانه دریافت می‌شود.';
-                showPoem(ghazal, false);
+                showPoem(ghazal, isFalMode);
             } catch (error) {
                 console.error('Could not load Hafez poem ' + number, error);
                 if (status) status.textContent = 'متن این غزل دریافت نشد؛ اتصال اینترنت را بررسی کن.';
