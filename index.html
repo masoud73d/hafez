@@ -1924,6 +1924,57 @@
                 toast.classList.add('opacity-0', 'translate-y-4');
             }, 3200);
         }
-    </script>
+    
+        // مدیریت استاندارد دکمه Back اندروید برای تب‌ها و صفحه جزئیات غزل
+        (function installHafezBackNavigation() {
+            if (window.__hafezBackNavigationInstalled) return;
+            window.__hafezBackNavigationInstalled = true;
+            try { history.replaceState({ hafezNav: true, type: 'base', tab: 'fal' }, '', location.href); } catch (e) {}
+            const originalSwitchTab = window.switchTab;
+            const originalShowPoem = window.showPoem;
+            const originalResetToNiyat = window.resetToNiyat;
+            let handlingPop = false;
+
+            window.switchTab = function(tab) {
+                if (!handlingPop && ['fal', 'divan', 'bookmarks'].includes(tab) && tab !== currentTab) {
+                    try { history.pushState({ hafezNav: true, type: 'tab', tab }, '', location.href); } catch (e) {}
+                }
+                return originalSwitchTab.apply(this, arguments);
+            };
+            window.showPoem = function(ghazal, isFalMode = false) {
+                if (!handlingPop && ghazal) {
+                    try { history.pushState({ hafezNav: true, type: 'poem', tab: currentTab || 'fal', number: Number(ghazal.number), isFalMode: !!isFalMode }, '', location.href); } catch (e) {}
+                }
+                return originalShowPoem.apply(this, arguments);
+            };
+            window.resetToNiyat = function() {
+                if (!handlingPop) {
+                    try { history.pushState({ hafezNav: true, type: 'tab', tab: 'fal' }, '', location.href); } catch (e) {}
+                }
+                return originalResetToNiyat.apply(this, arguments);
+            };
+            window.addEventListener('popstate', function(event) {
+                const state = event.state;
+                if (!state || !state.hafezNav) return;
+                handlingPop = true;
+                try {
+                    if (state.type === 'poem') {
+                        const number = Number(state.number);
+                        const poem = HAFEZ_GHAZALS.find(x => Number(x.number) === number)
+                            || divanPoemCache.get(number)
+                            || DIVAN_GHAZALS.find(x => Number(x.number) === number);
+                        if (poem) originalShowPoem(poem, !!state.isFalMode);
+                        else originalResetToNiyat();
+                    } else if (state.type === 'tab') {
+                        if (state.tab === 'fal') originalResetToNiyat();
+                        originalSwitchTab(state.tab || 'fal');
+                    } else {
+                        originalResetToNiyat();
+                        originalSwitchTab('fal');
+                    }
+                } finally { handlingPop = false; }
+            }, false);
+        })();
+</script>
 </body>
 </html>
