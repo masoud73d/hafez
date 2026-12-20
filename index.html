@@ -1467,7 +1467,7 @@
                         const linkedPoemId = item.poemId ?? item.PoemId;
                         const linkedPoemUrl = item.poemFullUrl || item.PoemFullUrl || item.fullUrl || item.FullUrl;
                         if (linkedPoemId == null || Number(linkedPoemId) !== Number(poemId)) return false;
-                        if (!linkedPoemUrl || String(linkedPoemUrl).replace(/^\\/+/, '') !== poemUrl.replace(/^\\/+/, '')) return false;
+                        if (!linkedPoemUrl || String(linkedPoemUrl).replace(/^\/+/, '') !== poemUrl.replace(/^\/+/, '')) return false;
                         return true;
                     });
 
