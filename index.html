@@ -993,7 +993,7 @@
         document.addEventListener('DOMContentLoaded', () => {
             initTheme();
             updateBookmarkCount();
-            renderDivanList(HAFEZ_GHAZALS);
+            renderDivanList([]);
             renderBookmarksList();
         });
 
@@ -1019,60 +1019,34 @@
 
         async function loadFullDivan() {
             const status = document.getElementById('divan-status');
+            if (status) status.textContent = 'در حال بارگذاری فهرست کامل دیوان...';
             try {
-                const allRows = [];
-                const seen = new Set();
-
-                // Category 24 is Ganjoor's Hafez ghazal collection (not all works by the poet).
-                for (let page = 1; page <= 5; page++) {
-                    const url = GANJOOR_API + '/poems/search?PageNumber=' + page +
-                        '&PageSize=1000&catId=24';
-                    const response = await fetch(url, {
-                        method: 'GET', mode: 'cors', cache: 'no-store'
-                    });
-                    if (!response.ok) throw new Error('Ganjoor HTTP ' + response.status);
-                    const payload = await response.json();
-                    const rows = Array.isArray(payload) ? payload :
-                        (payload.items || payload.Items || payload.data || payload.Data || []);
-                    if (!Array.isArray(rows) || rows.length === 0) break;
-
-                    for (const item of rows) {
-                        const fullUrl = item.fullUrl || item.FullUrl || '';
-                        const match = fullUrl.match(/^\/?hafez\/ghazal\/sh(\d+)\/?$/i);
-                        if (!match) continue;
-                        const number = Number(match[1]);
-                        if (!number || seen.has(number)) continue;
-                        const verses = plainTextToVerses(item.plainText || item.PlainText || '');
-                        if (!verses.length) continue;
-                        seen.add(number);
-                        allRows.push({
-                            number,
-                            fullUrl: '/' + fullUrl.replace(/^\/+/, ''),
-                            matla: verses[0][0] || item.title || item.Title || ('غزل شماره ' + number),
-                            verses,
-                            interpretation: 'متن این غزل از گنجور دریافت شده است. برای این غزل تعبیر اختصاصی در برنامه ثبت نشده است.'
-                        });
-                    }
-                    if (rows.length < 1000) break;
-                }
-
-                allRows.sort((a, b) => a.number - b.number);
-                if (allRows.length !== 495) {
-                    throw new Error('Expected 495 Hafez ghazals; received ' + allRows.length);
+                const response = await fetch('./divan-list.json', { cache: 'no-store' });
+                if (!response.ok) throw new Error('Divan list HTTP ' + response.status);
+                const items = await response.json();
+                if (!Array.isArray(items) || items.length !== 495) {
+                    throw new Error('Expected 495 ghazal entries; received ' + (items?.length || 0));
                 }
 
                 const curated = new Map(HAFEZ_GHAZALS.map(g => [g.number, g]));
-                HAFEZ_GHAZALS = allRows.map(g => {
-                    const saved = curated.get(g.number);
-                    return saved ? { ...g, interpretation: saved.interpretation } : g;
+                DIVAN_GHAZALS = items.map(item => {
+                    const number = Number(item.number);
+                    const saved = curated.get(number);
+                    return saved
+                        ? { ...item, ...saved, fullUrl: item.fullUrl }
+                        : {
+                            ...item,
+                            number,
+                            matla: item.title || ('غزل شماره ' + number),
+                            interpretation: 'برای مشاهده متن کامل این غزل، آن را انتخاب کن.'
+                        };
                 });
-
-                renderDivanList(HAFEZ_GHAZALS);
+                renderDivanList(DIVAN_GHAZALS);
                 renderBookmarksList();
-                if (status) status.textContent = 'تمام ۴۹۵ غزل دیوان حافظ بارگذاری شد';
+                if (status) status.textContent = 'تمام ۴۹۵ غزل دیوان حافظ آماده است';
             } catch (error) {
-                console.warn('Complete Hafez ghazal collection could not be loaded:', error);
-                if (status) status.textContent = 'دریافت هر ۴۹۵ غزل کامل نشد؛ اتصال اینترنت را بررسی و صفحه را دوباره باز کن.';
+                console.error('Complete Hafez ghazal index could not be loaded:', error);
+                if (status) status.textContent = 'بارگذاری فهرست کامل دیوان انجام نشد؛ صفحه را تازه‌سازی کن.';
             }
         }
 
@@ -1093,6 +1067,8 @@
         }
 
         let fullDivanLoadStarted = false;
+        let DIVAN_GHAZALS = [];
+        const divanPoemCache = new Map();
 
         function switchTab(tab) {
             if (!['fal', 'divan', 'bookmarks'].includes(tab)) return;
@@ -1110,17 +1086,12 @@
                 }
             });
 
-            if (tab === 'divan' && !fullDivanLoadStarted) {
-                fullDivanLoadStarted = true;
-                loadFullDivan();
-            }
             if (tab === 'divan') {
-                try {
-                    renderDivanList(HAFEZ_GHAZALS);
-                } catch (error) {
-                    console.error('Divan render failed:', error);
-                    const status = document.getElementById('divan-status');
-                    if (status) status.textContent = 'خطا در نمایش دیوان؛ لطفاً صفحه را تازه‌سازی کن.';
+                if (!fullDivanLoadStarted) {
+                    fullDivanLoadStarted = true;
+                    loadFullDivan();
+                } else if (DIVAN_GHAZALS.length) {
+                    renderDivanList(DIVAN_GHAZALS);
                 }
             }
             if (tab === 'bookmarks') renderBookmarksList();
@@ -1729,7 +1700,7 @@
 
         function changeDivanPage(page) {
             divanCurrentPage = page;
-            renderDivanList(divanFilteredList || HAFEZ_GHAZALS);
+            renderDivanList(divanFilteredList || DIVAN_GHAZALS);
             const section = document.getElementById('view-divan');
             if (section) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
@@ -1746,10 +1717,10 @@
                             ${isBookmarked ? '<span class="text-gold text-sm" title="نشان‌شده">★</span>' : ''}
                         </div>
                         <h3 class="text-sm sm:text-base font-bold text-lapis-dark dark:text-parchment group-hover:text-turquoise dark:group-hover:text-gold-light transition-colors mb-1.5 leading-relaxed">
-                            ${escapeHtml(g.matla)} ...
+                            ${escapeHtml(g.matla || g.title || ('غزل شماره ' + g.number))}${g.verses ? ' ...' : ''}
                         </h3>
                         <p class="text-xs text-lapis/70 dark:text-parchment/70 line-clamp-2 leading-relaxed">
-                            ${escapeHtml(g.interpretation)}
+                            ${escapeHtml(g.interpretation || 'برای خواندن متن کامل، غزل را انتخاب کن.')}
                         </p>
                     </div>
                     <div class="mt-3 pt-2.5 border-t border-gold/15 flex items-center justify-between text-[11px] font-bold text-turquoise dark:text-turquoise-light">
@@ -1760,21 +1731,77 @@
             `;
         }
 
-        function openGhazalByNumber(num) {
-            const found = HAFEZ_GHAZALS.find(g => g.number === num);
-            if (found) showPoem(found, false);
+        async function openGhazalByNumber(num) {
+            const number = Number(num);
+            const saved = HAFEZ_GHAZALS.find(g => g.number === number);
+            if (saved) {
+                showPoem(saved, false);
+                return;
+            }
+
+            const cached = divanPoemCache.get(number);
+            if (cached) {
+                showPoem(cached, false);
+                return;
+            }
+
+            const status = document.getElementById('divan-status');
+            if (status) status.textContent = 'در حال دریافت متن غزل ' + toPersianDigits(number) + '...';
+            const slug = 'sh' + number + '.json';
+            const urls = [
+                'https://cdn.jsdelivr.net/gh/ganjoor/ganjoor-data@main/poets/hafez/ghazal/' + slug,
+                'https://raw.githubusercontent.com/ganjoor/ganjoor-data/main/poets/hafez/ghazal/' + slug
+            ];
+
+            try {
+                let data = null;
+                let lastError = null;
+                for (const url of urls) {
+                    try {
+                        const response = await fetch(url, { cache: 'force-cache' });
+                        if (!response.ok) throw new Error('HTTP ' + response.status);
+                        data = await response.json();
+                        break;
+                    } catch (error) {
+                        lastError = error;
+                    }
+                }
+                if (!data) throw lastError || new Error('Poem data unavailable');
+
+                const section = (data.Sections || []).find(x => x.SectionType === 'WholePoem') || (data.Sections || [])[0];
+                const verses = plainTextToVerses(section?.PlainText || data.PlainText || '');
+                if (!verses.length) throw new Error('Poem text is empty');
+
+                const base = DIVAN_GHAZALS.find(g => g.number === number) || {};
+                const ghazal = {
+                    ...base,
+                    number,
+                    title: data.Title || base.title || ('غزل شماره ' + number),
+                    fullUrl: data.FullUrl || base.fullUrl,
+                    matla: verses[0][0],
+                    verses,
+                    interpretation: data.PoemSummary || 'برای این غزل شرح اختصاصی در برنامه ثبت نشده است.'
+                };
+                divanPoemCache.set(number, ghazal);
+                if (status) status.textContent = 'تمام ۴۹۵ غزل در فهرست موجود است؛ متن غزل‌های انتخابی جداگانه دریافت می‌شود.';
+                showPoem(ghazal, false);
+            } catch (error) {
+                console.error('Could not load Hafez poem ' + number, error);
+                if (status) status.textContent = 'متن این غزل دریافت نشد؛ اتصال اینترنت را بررسی کن.';
+                showToast('دریافت متن غزل ممکن نشد. دوباره امتحان کن.', true);
+            }
         }
 
         function filterDivan() {
             const query = document.getElementById('search-input').value.trim().toLowerCase();
             divanCurrentPage = 1;
             if (!query) {
-                renderDivanList(HAFEZ_GHAZALS);
+                renderDivanList(DIVAN_GHAZALS);
                 return;
             }
-            const filtered = HAFEZ_GHAZALS.filter(g => {
+            const filtered = DIVAN_GHAZALS.filter(g => {
                 const inNumber = String(g.number).includes(query) || toPersianDigits(g.number).includes(query);
-                const inMatla = String(g.matla || '').toLowerCase().includes(query);
+                const inMatla = String(g.matla || '').toLowerCase().includes(query) || String(g.title || '').toLowerCase().includes(query);
                 const inInterp = String(g.interpretation || '').toLowerCase().includes(query);
                 const inVerses = (g.verses || []).some(([h1, h2]) =>
                     String(h1 || '').toLowerCase().includes(query) || String(h2 || '').toLowerCase().includes(query));
@@ -1800,7 +1827,7 @@
             if (currentGhazal && currentGhazal.number === num) {
                 showPoem(currentGhazal, false);
             }
-            renderDivanList(HAFEZ_GHAZALS);
+            renderDivanList(DIVAN_GHAZALS);
             renderBookmarksList();
         }
 
@@ -1812,7 +1839,9 @@
         function renderBookmarksList() {
             const grid = document.getElementById('bookmarks-grid');
             const empty = document.getElementById('empty-bookmarks');
-            const list = HAFEZ_GHAZALS.filter(g => bookmarks.includes(g.number));
+            const all = [...DIVAN_GHAZALS, ...HAFEZ_GHAZALS];
+            const unique = new Map(all.map(g => [g.number, g]));
+            const list = [...unique.values()].filter(g => bookmarks.includes(g.number));
 
             if (list.length === 0) {
                 grid.innerHTML = '';
