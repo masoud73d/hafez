@@ -1,4 +1,3 @@
-```html
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -1115,7 +1114,15 @@
                 fullDivanLoadStarted = true;
                 loadFullDivan();
             }
-            if (tab === 'divan') renderDivanList(divanFilteredList || HAFEZ_GHAZALS);
+            if (tab === 'divan') {
+                try {
+                    renderDivanList(HAFEZ_GHAZALS);
+                } catch (error) {
+                    console.error('Divan render failed:', error);
+                    const status = document.getElementById('divan-status');
+                    if (status) status.textContent = 'خطا در نمایش دیوان؛ لطفاً صفحه را تازه‌سازی کن.';
+                }
+            }
             if (tab === 'bookmarks') renderBookmarksList();
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
@@ -1681,6 +1688,10 @@
             const source = Array.isArray(list) ? list : [];
             divanFilteredList = source;
 
+            if (!grid || !pagination || !noResults) {
+                console.error('Divan UI elements are missing');
+                return;
+            }
             if (!source.length) {
                 grid.innerHTML = '';
                 pagination.innerHTML = '';
@@ -1856,4 +1867,3 @@
     </script>
 </body>
 </html>
-```
