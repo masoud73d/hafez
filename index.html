@@ -962,18 +962,32 @@
                 return;
             }
             const url = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=fa&q=' + encodeURIComponent(chunk);
+            audioPlayer.pause();
             audioPlayer.src = url;
-            audioPlayer.load();
-            const playResult = audioPlayer.play();
+            // در WebView اندروید، فراخوانی load() پیش از play ممکن است مجوز پخش ناشی از لمس کاربر را از بین ببرد.
+            // بنابراین play را مستقیماً پس از تنظیم src اجرا می‌کنیم.
+            let playResult;
+            try {
+                playResult = audioPlayer.play();
+            } catch (error) {
+                isSpeaking = false;
+                isAudioPlaying = false;
+                remoteTtsActive = false;
+                speechQueue = [];
+                updateAudioUI(false, 'شروع پخش ناموفق بود');
+                showToast('پخش صدا شروع نشد. اتصال اینترنت یا دسترسی صوتی را بررسی کن.', true);
+                return;
+            }
             if (playResult && typeof playResult.catch === 'function') {
-                playResult.catch(() => {
+                playResult.catch((error) => {
                     if (sessionId !== speechSessionId) return;
                     isSpeaking = false;
                     isAudioPlaying = false;
                     remoteTtsActive = false;
                     speechQueue = [];
-                    updateAudioUI(false, 'پخش آنلاین مسدود شد');
-                    showToast('گوشی پخش صدای آنلاین را مسدود کرد یا سرویس در دسترس نیست.', true);
+                    updateAudioUI(false, 'پخش آنلاین ناموفق بود');
+                    showToast('پخش صدا انجام نشد؛ احتمالاً سرویس صوتی از این اتصال در دسترس نیست.', true);
+                    console.warn('Hafez audio playback failed:', error);
                 });
             }
         }
