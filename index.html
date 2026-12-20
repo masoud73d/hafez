@@ -1374,16 +1374,21 @@
                         if (!item) return false;
                         const linkedPoemId = item.poemId ?? item.PoemId;
                         const linkedPoemUrl = item.poemFullUrl || item.PoemFullUrl || item.fullUrl || item.FullUrl;
-                        if (linkedPoemId != null && Number(linkedPoemId) !== Number(poemId)) return false;
-                        if (linkedPoemUrl && String(linkedPoemUrl).replace(/^\/+/, '') !== poemUrl.replace(/^\/+/, '')) return false;
+                        if (linkedPoemId == null || Number(linkedPoemId) !== Number(poemId)) return false;
+                        if (!linkedPoemUrl || String(linkedPoemUrl).replace(/^\\/+/, '') !== poemUrl.replace(/^\\/+/, '')) return false;
                         return true;
-                    }).sort((a, b) => Number(a.audioOrder ?? a.AudioOrder ?? 999) - Number(b.audioOrder ?? b.AudioOrder ?? 999));
+                    });
 
-                    const rec = exactRecitations.find(item => item.mp3Url || item.Mp3Url || item.id || item.Id);
+                    // Only play a recording explicitly marked by Ganjoor as synchronized with this poem.
+                    const verifiedRecitations = exactRecitations.filter(item =>
+                        item.inSyncWithText === true || item.InSyncWithText === true
+                    ).sort((a, b) => Number(a.audioOrder ?? a.AudioOrder ?? 999) - Number(b.audioOrder ?? b.AudioOrder ?? 999));
+
+                    const rec = verifiedRecitations.find(item => item.mp3Url || item.Mp3Url || item.id || item.Id);
                     if (requestId !== ganjoorRequestId || !currentGhazal || currentGhazal.number !== ghazal.number) return null;
 
                     if (!rec) {
-                        updateAudioUI(false, 'برای این غزل فایل صوتی ثبت نشده');
+                        updateAudioUI(false, 'برای این غزل فایل صوتیِ تأییدشده و منطبق با متن در گنجور پیدا نشد');
                         return null;
                     }
 
@@ -1401,7 +1406,7 @@
                     if (requestId !== ganjoorRequestId) return null;
                     console.warn('Ganjoor exact poem audio lookup failed:', error);
                     updateAudioUI(false, 'صدای این غزل پیدا نشد');
-                    showToast('برای این غزل صدای منطبق پیدا نشد یا سرویس گنجور پاسخ نداد.', true);
+                    showToast('صدای تأییدشده و منطبق با متن این غزل پیدا نشد یا سرویس گنجور پاسخ نداد.', true);
                     return null;
                 }
             })();
