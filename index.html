@@ -1103,7 +1103,6 @@
 
             // فال باید از فهرست کامل ۴۹۵ غزل انتخاب شود، نه مجموعه‌ی اولیه‌ی ۱۶تایی.
             if (DIVAN_GHAZALS.length !== 495) {
-                if (!fullDivanLoadStarted) fullDivanLoadStarted = true;
                 const status = document.getElementById('divan-status');
                 try {
                     const response = await fetch('./divan-list.json', { cache: 'no-store' });
