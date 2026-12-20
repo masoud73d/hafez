@@ -1098,14 +1098,51 @@
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
 
-        function takeRandomFal() {
+        async function takeRandomFal() {
             stopAudioAndSpeech();
-            let pool = HAFEZ_GHAZALS;
-            if (currentGhazal && HAFEZ_GHAZALS.length > 1) {
-                pool = HAFEZ_GHAZALS.filter(g => g.number !== currentGhazal.number);
+
+            // فال باید از فهرست کامل ۴۹۵ غزل انتخاب شود، نه مجموعه‌ی اولیه‌ی ۱۶تایی.
+            if (DIVAN_GHAZALS.length !== 495) {
+                if (!fullDivanLoadStarted) fullDivanLoadStarted = true;
+                const status = document.getElementById('divan-status');
+                try {
+                    const response = await fetch('./divan-list.json', { cache: 'no-store' });
+                    if (!response.ok) throw new Error('Divan list HTTP ' + response.status);
+                    const items = await response.json();
+                    if (!Array.isArray(items) || items.length !== 495) {
+                        throw new Error('فهرست کامل ۴۹۵ غزل در دسترس نیست');
+                    }
+                    const curated = new Map(HAFEZ_GHAZALS.map(g => [g.number, g]));
+                    DIVAN_GHAZALS = items.map(item => {
+                        const number = Number(item.number);
+                        const saved = curated.get(number);
+                        return saved
+                            ? { ...item, ...saved, fullUrl: item.fullUrl }
+                            : {
+                                ...item,
+                                number,
+                                matla: item.title || ('غزل شماره ' + number),
+                                interpretation: 'برای مشاهده متن کامل این غزل، آن را انتخاب کن.'
+                            };
+                    });
+                    if (status) status.textContent = 'تمام ۴۹۵ غزل برای گرفتن فال آماده است';
+                } catch (error) {
+                    console.error('Could not load the complete divan for fal:', error);
+                    showToast('فهرست کامل غزل‌ها بارگذاری نشد؛ دوباره تلاش کن.', true);
+                    return;
+                }
+            }
+
+            let pool = DIVAN_GHAZALS;
+            if (currentGhazal && pool.length > 1) {
+                pool = pool.filter(g => Number(g.number) !== Number(currentGhazal.number));
+            }
+            if (!pool.length) {
+                showToast('غزلی برای انتخاب فال پیدا نشد.', true);
+                return;
             }
             const selected = pool[Math.floor(Math.random() * pool.length)];
-            showPoem(selected, true);
+            await openGhazalByNumber(selected.number, true);
         }
 
         function showPoem(ghazal, isFalMode = false) {
@@ -1731,7 +1768,7 @@
             `;
         }
 
-        async function openGhazalByNumber(num) {
+        async function openGhazalByNumber(num, isFalMode = false) {
             const number = Number(num);
             const saved = HAFEZ_GHAZALS.find(g => g.number === number);
             if (saved) {
