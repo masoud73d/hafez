@@ -685,7 +685,7 @@
                                 <input id="audio-seek-bar" type="range" min="0" max="100" value="0" oninput="seekAudio(this.value)" class="w-full h-1.5 rounded-lg appearance-none cursor-pointer bg-gold/25 accent-turquoise">
                             </div>
 
-                            <audio id="ghazal-audio" preload="metadata" src="${ghazal.audioUrl}"></audio>
+                            <audio id="ghazal-audio" preload="metadata" playsinline></audio>
 
                             <div class="flex items-center justify-between gap-2 pt-1 border-t border-gold/20">
                                 <label for="local-audio-input" class="inline-flex items-center gap-1.5 text-[11px] font-medium text-lapis dark:text-parchment hover:text-turquoise dark:hover:text-turquoise-light cursor-pointer transition-colors">
@@ -866,17 +866,99 @@
                 if (seekBar) seekBar.value = 0;
             });
             audioPlayer.addEventListener('error', () => {
-                if (!remoteTtsActive && isAudioPlaying) fallbackToSpeech();
+                if (!remoteTtsActive && isAudioPlaying) {
+                    isAudioPlaying = false;
+                    isSpeaking = false;
+                    updateAudioUI(false, 'خطا در دریافت فایل صوتی');
+                    showToast('پخش فایل صوتی گنجور ناموفق بود. اتصال اینترنت را بررسی کن.', true);
+                }
             });
+            prepareGanjoorAudio(currentGhazal);
+        }
+
+        // دریافت فایل دکلمه از API رسمی گنجور؛ فایل صوتی روی سرور گنجور می‌ماند.
+        let ganjoorAudioPromise = null;
+        let ganjoorAudioUrl = null;
+        let ganjoorAudioForNumber = null;
+
+        async function prepareGanjoorAudio(ghazal) {
+            if (!ghazal || !audioPlayer) return;
+            if (ganjoorAudioForNumber === ghazal.number && ganjoorAudioPromise) return ganjoorAudioPromise;
+            ganjoorAudioForNumber = ghazal.number;
+            ganjoorAudioUrl = null;
+            updateAudioUI(false, 'در حال جستجوی صدای گنجور…');
+            ganjoorAudioPromise = (async () => {
+                try {
+                    const poemUrl = '/hafez/ghazal/sh' + encodeURIComponent(ghazal.number);
+                    const poemEndpoint = 'https://api.ganjoor.net/api/ganjoor/poem?url=' +
+                        encodeURIComponent(poemUrl) + '&recitations=true';
+                    const poemResponse = await fetch(poemEndpoint, { method: 'GET', mode: 'cors', cache: 'no-store' });
+                    if (!poemResponse.ok) throw new Error('Ganjoor poem API HTTP ' + poemResponse.status);
+                    const poem = await poemResponse.json();
+                    let recitations = poem.recitations || poem.Recitations || [];
+                    if (!Array.isArray(recitations) || !recitations.length) {
+                        const poemId = poem.id || poem.Id;
+                        if (!poemId) throw new Error('Poem not found in Ganjoor');
+                        const recResponse = await fetch(
+                            'https://api.ganjoor.net/api/ganjoor/poem/' + encodeURIComponent(poemId) + '/recitations',
+                            { method: 'GET', mode: 'cors', cache: 'no-store' }
+                        );
+                        if (!recResponse.ok) throw new Error('Ganjoor recitations API HTTP ' + recResponse.status);
+                        const recData = await recResponse.json();
+                        recitations = Array.isArray(recData) ? recData : (recData.items || recData.Items || recData.recitations || []);
+                    }
+                    const rec = recitations.find(item =>
+                        item && (item.mp3Url || item.Mp3Url || item.audioUrl || item.AudioUrl || item.id || item.Id)
+                    );
+                    if (!rec) {
+                        updateAudioUI(false, 'برای این غزل صوتی ثبت نشده');
+                        return null;
+                    }
+                    const recId = rec.id || rec.Id;
+                    let audioUrl = rec.mp3Url || rec.Mp3Url || rec.audioUrl || rec.AudioUrl;
+                    if (!audioUrl && recId) audioUrl = 'https://api.ganjoor.net/api/audio/file/' + encodeURIComponent(recId) + '.mp3';
+                    if (!audioUrl) throw new Error('Ganjoor recitation has no MP3 URL');
+                    ganjoorAudioUrl = new URL(audioUrl, 'https://api.ganjoor.net/').href;
+                    audioPlayer.src = ganjoorAudioUrl;
+                    audioPlayer.load();
+                    updateAudioUI(false, 'صدای گنجور آماده پخش است');
+                    return ganjoorAudioUrl;
+                } catch (error) {
+                    console.warn('Ganjoor audio lookup failed:', error);
+                    updateAudioUI(false, 'دریافت صدای گنجور ناموفق بود');
+                    showToast('ارتباط با سرویس صوتی گنجور برقرار نشد؛ کمی بعد دوباره امتحان کن.', true);
+                    return null;
+                }
+            })();
+            return ganjoorAudioPromise;
         }
 
         function toggleAudioPlayback() {
-            if (isSpeaking) {
-                stopAudioAndSpeech();
+            if (!currentGhazal || !audioPlayer) return;
+            if (!audioPlayer.paused) {
+                audioPlayer.pause();
+                isAudioPlaying = false;
+                isSpeaking = false;
+                updateAudioUI(false, 'پخش متوقف شد');
                 return;
             }
-            if (!currentGhazal) return;
-            startSpeechForText(buildPoemSpeechText(currentGhazal), 'در حال بارگذاری صدای غزل');
+            if (!ganjoorAudioUrl) {
+                updateAudioUI(false, 'در حال جستجوی صدای گنجور…');
+                if (!ganjoorAudioPromise) prepareGanjoorAudio(currentGhazal);
+                showToast('در حال پیدا کردن فایل صوتی گنجور؛ چند لحظه بعد دوباره پخش را بزن.');
+                return;
+            }
+            audioPlayer.play().then(() => {
+                isAudioPlaying = true;
+                isSpeaking = true;
+                updateAudioUI(true, 'در حال پخش از گنجور');
+            }).catch(error => {
+                isAudioPlaying = false;
+                isSpeaking = false;
+                updateAudioUI(false, 'شروع پخش ناموفق بود');
+                showToast('گوشی یا اتصال اینترنت اجازه پخش این فایل را نداد.', true);
+                console.warn('Ganjoor MP3 playback failed:', error);
+            });
         }
 
         function fallbackToSpeech() {
@@ -1002,6 +1084,7 @@
             speechSessionId += 1;
             speechQueue = [];
             remoteTtsActive = false;
+            isSpeaking = false;
             if (audioPlayer) {
                 try {
                     audioPlayer.pause();
