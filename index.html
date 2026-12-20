@@ -912,7 +912,7 @@
         }
 
         function startSpeechForText(text, activeLabel) {
-            const cleanedText = String(text || '').replace(/\\s+/g, ' ').trim();
+            const cleanedText = String(text || '').trim();
             if (!cleanedText || !audioPlayer) {
                 showToast('متن یا پخش‌کننده صوتی در دسترس نیست.', true);
                 return;
