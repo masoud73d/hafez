@@ -996,7 +996,6 @@
             updateBookmarkCount();
             renderDivanList(HAFEZ_GHAZALS);
             renderBookmarksList();
-            loadFullDivan();
         });
 
 
@@ -1094,25 +1093,30 @@
             document.getElementById('icon-sun').classList.toggle('hidden', !isDark);
         }
 
+        let fullDivanLoadStarted = false;
+
         function switchTab(tab) {
-            stopAudioAndSpeech();
+            if (!['fal', 'divan', 'bookmarks'].includes(tab)) return;
+            try { stopAudioAndSpeech(); } catch (e) { console.warn(e); }
             currentTab = tab;
 
             ['fal', 'divan', 'bookmarks'].forEach(t => {
-                const view = document.getElementById(`view-${t}`);
-                const btn = document.getElementById(`tab-${t}`);
-                if (t === tab) {
-                    view.classList.remove('hidden');
-                    btn.className = 'nav-btn py-1.5 px-2 rounded-xl text-xs font-bold transition-all duration-200 bg-lapis text-gold-light shadow-sm flex items-center justify-center gap-1 cursor-pointer';
-                } else {
-                    view.classList.add('hidden');
-                    btn.className = 'nav-btn py-1.5 px-2 rounded-xl text-xs font-medium transition-all duration-200 text-lapis dark:text-parchment hover:bg-gold/15 flex items-center justify-center gap-1 cursor-pointer';
+                const view = document.getElementById('view-' + t);
+                const btn = document.getElementById('tab-' + t);
+                if (view) view.classList.toggle('hidden', t !== tab);
+                if (btn) {
+                    btn.className = t === tab
+                        ? 'nav-btn py-1.5 px-2 rounded-xl text-xs font-bold transition-all duration-200 bg-lapis text-gold-light shadow-sm flex items-center justify-center gap-1 cursor-pointer'
+                        : 'nav-btn py-1.5 px-2 rounded-xl text-xs font-medium transition-all duration-200 text-lapis dark:text-parchment hover:bg-gold/15 flex items-center justify-center gap-1 cursor-pointer';
                 }
             });
 
-            if (tab === 'bookmarks') {
-                renderBookmarksList();
+            if (tab === 'divan' && !fullDivanLoadStarted) {
+                fullDivanLoadStarted = true;
+                loadFullDivan();
             }
+            if (tab === 'divan') renderDivanList(divanFilteredList || HAFEZ_GHAZALS);
+            if (tab === 'bookmarks') renderBookmarksList();
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
 
