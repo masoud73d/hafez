@@ -803,9 +803,7 @@
         function getStrictPersianVoice() {
             if (!('speechSynthesis' in window)) return null;
             const voices = window.speechSynthesis.getVoices() || [];
-            const faVoices = voices.filter(v => v.lang && v.lang.toLowerCase().startsWith('fa'));
-            if (faVoices.length === 0) return null;
-            return faVoices.find(v => v.lang.toLowerCase() === 'fa-ir') || faVoices[0];
+            return voices.find(v => v.lang && v.lang.toLowerCase().startsWith('fa')) || null;
         }
 
         function handleLocalAudioFile(event) {
@@ -883,25 +881,10 @@
                 stopAudioAndSpeech();
                 return;
             }
-            if (!audioPlayer) return;
-
-            if (audioFallbackActive) {
-                startSpeechForText(buildPoemSpeechText(currentGhazal), 'در حال خواندن غزل');
-                return;
-            }
-
-            if (audioPlayer.paused) {
-                isAudioPlaying = true;
-                updateAudioUI(true, 'در حال پخش');
-                const playPromise = audioPlayer.play();
-                if (playPromise !== undefined) {
-                    playPromise.catch(() => fallbackToSpeech());
-                }
-            } else {
-                audioPlayer.pause();
-                isAudioPlaying = false;
-                updateAudioUI(false, 'متوقف‌شده');
-            }
+            if (!currentGhazal) return;
+            // پخش اصلی از موتور گفتار دستگاه انجام می‌شود؛ دیگر به فایل‌های صوتیِ غایب وابسته نیست.
+            audioFallbackActive = true;
+            startSpeechForText(buildPoemSpeechText(currentGhazal), 'در حال خواندن غزل');
         }
 
         function fallbackToSpeech() {
@@ -909,8 +892,8 @@
             isAudioPlaying = false;
             const poemText = buildPoemSpeechText(currentGhazal);
             if (!poemText) {
-                updateAudioUI(false, 'فایل صوتی یافت نشد');
-                showToast('فایل صوتی یافت نشد.', true);
+                updateAudioUI(false, 'متن غزل در دسترس نیست');
+                showToast('متن غزل برای خواندن پیدا نشد.', true);
                 return;
             }
             startSpeechForText(poemText, 'در حال خواندن غزل');
@@ -943,63 +926,69 @@
 
         function startSpeechForText(text, activeLabel) {
             if (!('speechSynthesis' in window)) {
-                showToast('مرورگر شما از قابلیت خواندن صوتی پشتیبانی نمی‌کند.', true);
+                showToast('موتور گفتار این دستگاه در دسترس نیست.', true);
+                updateAudioUI(false, 'پخش صوتی پشتیبانی نمی‌شود');
                 return;
             }
 
-            const cleanedText = String(text || '').trim();
+            const cleanedText = String(text || '').replace(/\\s+/g, ' ').trim();
             if (!cleanedText) return;
 
-            const persianVoice = getStrictPersianVoice();
-            if (!persianVoice) {
-                isSpeaking = false;
-                updateAudioUI(false, 'صدای فارسی نصب نیست');
-                showToast('صدای فارسی روی دستگاه شما نصب نیست؛ می‌توانید فایل صوتی از دستگاه انتخاب کنید.', true);
-                return;
-            }
-
-            const chunks = splitTextIntoChunks(cleanedText, 180);
-            if (chunks.length === 0) return;
+            // بعضی دستگاه‌ها فهرست صداها را با تأخیر برمی‌گردانند؛ نبود صدای فارسی نباید مانع شروع شود.
+            const chunks = splitTextIntoChunks(cleanedText, 150);
+            if (!chunks.length) return;
 
             speechSessionId += 1;
             const sessionId = speechSessionId;
             speechQueue = chunks.slice();
             isSpeaking = true;
+            isAudioPlaying = false;
             updateAudioUI(true, activeLabel);
 
             try { window.speechSynthesis.cancel(); } catch (e) {}
 
             const speakNext = () => {
                 if (sessionId !== speechSessionId || !isSpeaking) return;
-                if (speechQueue.length === 0) {
+                if (!speechQueue.length) {
                     isSpeaking = false;
-                    updateAudioUI(false, 'پایان خواندن');
+                    updateAudioUI(false, 'پایان خواندن غزل');
                     return;
                 }
 
                 const chunk = speechQueue.shift();
                 const utterance = new SpeechSynthesisUtterance(chunk);
                 utterance.lang = 'fa-IR';
-                utterance.voice = persianVoice;
-                utterance.rate = 0.9;
+                utterance.rate = 0.88;
+                utterance.pitch = 1;
+                const persianVoice = getStrictPersianVoice();
+                if (persianVoice) utterance.voice = persianVoice;
 
                 utterance.onend = () => {
                     if (sessionId !== speechSessionId) return;
-                    setTimeout(speakNext, 60);
+                    setTimeout(speakNext, 120);
                 };
-
-                utterance.onerror = () => {
+                utterance.onerror = (event) => {
                     if (sessionId !== speechSessionId) return;
                     isSpeaking = false;
                     speechQueue = [];
-                    updateAudioUI(false, 'خطا در خواندن متن');
-                    showToast('خطا در خواندن صوتی متن.', true);
+                    updateAudioUI(false, 'خطا در موتور گفتار');
+                    showToast('موتور گفتار دستگاه نتوانست متن را بخواند. موتور تبدیل متن به گفتار فارسی را در تنظیمات دستگاه فعال کن.', true);
                 };
 
-                window.speechSynthesis.speak(utterance);
+                try {
+                    window.speechSynthesis.speak(utterance);
+                } catch (e) {
+                    isSpeaking = false;
+                    speechQueue = [];
+                    updateAudioUI(false, 'خطا در شروع پخش');
+                    showToast('شروع پخش صوتی ناموفق بود.', true);
+                }
             };
 
-            speakNext();
+            // بعضی WebViewها بعد از cancel صف گفتار را متوقف نگه می‌دارند.
+            setTimeout(() => {
+                if (sessionId === speechSessionId && isSpeaking) speakNext();
+            }, 180);
         }
 
         function readInterpretationOnly() {
