@@ -221,6 +221,7 @@
                 </div>
 
                 <div id="divan-grid" class="grid grid-cols-1 gap-3.5"></div>
+                <div id="divan-pagination" class="flex flex-wrap items-center justify-center gap-2 mt-5" aria-label="صفحه‌بندی دیوان"></div>
 
                 <div id="no-results" class="hidden text-center py-10 text-lapis/70 dark:text-parchment/70">
                     <p class="text-base font-medium">غزلی با این عبارت یافت نشد.</p>
@@ -1665,18 +1666,57 @@
             updateAudioUI(false, 'آماده پخش');
         }
 
+        let divanCurrentPage = 1;
+        const DIVAN_PAGE_SIZE = 15;
+        let divanFilteredList = null;
+
         function renderDivanList(list) {
             const grid = document.getElementById('divan-grid');
             const noResults = document.getElementById('no-results');
+            const pagination = document.getElementById('divan-pagination');
+            const source = Array.isArray(list) ? list : [];
+            divanFilteredList = source;
 
-            if (!list || list.length === 0) {
+            if (!source.length) {
                 grid.innerHTML = '';
+                pagination.innerHTML = '';
                 noResults.classList.remove('hidden');
                 return;
             }
 
             noResults.classList.add('hidden');
-            grid.innerHTML = list.map(g => createGhazalCardHTML(g)).join('');
+            const pageCount = Math.max(1, Math.ceil(source.length / DIVAN_PAGE_SIZE));
+            divanCurrentPage = Math.min(Math.max(1, divanCurrentPage), pageCount);
+            const start = (divanCurrentPage - 1) * DIVAN_PAGE_SIZE;
+            const visible = source.slice(start, start + DIVAN_PAGE_SIZE);
+            grid.innerHTML = visible.map(g => createGhazalCardHTML(g)).join('');
+
+            if (pagination) {
+                const buttonClass = 'min-w-9 h-9 px-3 rounded-xl border border-gold/40 text-xs font-bold transition-colors';
+                let html = '';
+                html += '<button type="button" class="' + buttonClass + ' ' + (divanCurrentPage === 1 ? 'opacity-40' : 'hover:bg-gold/15') + '" ' +
+                    (divanCurrentPage === 1 ? 'disabled' : 'onclick="changeDivanPage(' + (divanCurrentPage - 1) + ')"') + '>قبلی</button>';
+                const first = Math.max(1, divanCurrentPage - 2);
+                const last = Math.min(pageCount, first + 4);
+                for (let p = first; p <= last; p++) {
+                    html += '<button type="button" class="' + buttonClass + ' ' +
+                        (p === divanCurrentPage ? 'bg-lapis text-white dark:bg-gold dark:text-lapis' : 'hover:bg-gold/15') +
+                        '" onclick="changeDivanPage(' + p + ')">' + toPersianDigits(p) + '</button>';
+                }
+                html += '<button type="button" class="' + buttonClass + ' ' + (divanCurrentPage === pageCount ? 'opacity-40' : 'hover:bg-gold/15') + '" ' +
+                    (divanCurrentPage === pageCount ? 'disabled' : 'onclick="changeDivanPage(' + (divanCurrentPage + 1) + ')"') + '>بعدی</button>';
+                html += '<span class="w-full text-center text-[11px] text-lapis/65 dark:text-parchment/65 mt-1">' +
+                    'نمایش ' + toPersianDigits(start + 1) + ' تا ' + toPersianDigits(Math.min(start + DIVAN_PAGE_SIZE, source.length)) +
+                    ' از ' + toPersianDigits(source.length) + ' غزل</span>';
+                pagination.innerHTML = html;
+            }
+        }
+
+        function changeDivanPage(page) {
+            divanCurrentPage = page;
+            renderDivanList(divanFilteredList || HAFEZ_GHAZALS);
+            const section = document.getElementById('view-divan');
+            if (section) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
 
         function createGhazalCardHTML(g) {
@@ -1712,15 +1752,17 @@
 
         function filterDivan() {
             const query = document.getElementById('search-input').value.trim().toLowerCase();
+            divanCurrentPage = 1;
             if (!query) {
                 renderDivanList(HAFEZ_GHAZALS);
                 return;
             }
             const filtered = HAFEZ_GHAZALS.filter(g => {
                 const inNumber = String(g.number).includes(query) || toPersianDigits(g.number).includes(query);
-                const inMatla = g.matla.includes(query);
-                const inInterp = g.interpretation.includes(query);
-                const inVerses = g.verses.some(([h1, h2]) => h1.includes(query) || h2.includes(query));
+                const inMatla = String(g.matla || '').toLowerCase().includes(query);
+                const inInterp = String(g.interpretation || '').toLowerCase().includes(query);
+                const inVerses = (g.verses || []).some(([h1, h2]) =>
+                    String(h1 || '').toLowerCase().includes(query) || String(h2 || '').toLowerCase().includes(query));
                 return inNumber || inMatla || inInterp || inVerses;
             });
             renderDivanList(filtered);
