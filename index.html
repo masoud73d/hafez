@@ -1953,6 +1953,16 @@
                 }
                 return originalResetToNiyat.apply(this, arguments);
             };
+            // Bridge Android hardware Back requests from the parent Library WebView.
+            window.addEventListener('message', function(event) {
+                if (!event.data || event.data.type !== 'LIBRARY_ANDROID_BACK') return;
+                try {
+                    if (history.state && history.state.hafezNav) history.back();
+                    else if (currentTab && currentTab !== 'fal') originalSwitchTab('fal');
+                    else originalResetToNiyat();
+                } catch (e) { try { originalResetToNiyat(); } catch (_) {} }
+                try { window.parent.postMessage({ type: 'LIBRARY_ANDROID_BACK_HANDLED' }, '*'); } catch (e) {}
+            }, false);
             window.addEventListener('popstate', function(event) {
                 const state = event.state;
                 if (!state || !state.hafezNav) return;
