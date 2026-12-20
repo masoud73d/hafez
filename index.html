@@ -1750,7 +1750,8 @@
             const slug = 'sh' + number + '.json';
             const urls = [
                 'https://cdn.jsdelivr.net/gh/ganjoor/ganjoor-data@main/poets/hafez/ghazal/' + slug,
-                'https://raw.githubusercontent.com/ganjoor/ganjoor-data/main/poets/hafez/ghazal/' + slug
+                'https://raw.githubusercontent.com/ganjoor/ganjoor-data/main/poets/hafez/ghazal/' + slug,
+                'https://api.ganjoor.net/api/ganjoor/poem?url=%2Fhafez%2Fghazal%2Fsh' + number + '&verseDetails=true'
             ];
 
             try {
@@ -1768,8 +1769,11 @@
                 }
                 if (!data) throw lastError || new Error('Poem data unavailable');
 
-                const section = (data.Sections || []).find(x => x.SectionType === 'WholePoem') || (data.Sections || [])[0];
-                const verses = plainTextToVerses(section?.PlainText || data.PlainText || '');
+                const sections = data.Sections || data.sections || [];
+                const section = sections.find(x => (x.SectionType || x.sectionType) === 'WholePoem') || sections[0];
+                const verses = plainTextToVerses(
+                    section?.PlainText || section?.plainText || data.PlainText || data.plainText || ''
+                );
                 if (!verses.length) throw new Error('Poem text is empty');
 
                 const base = DIVAN_GHAZALS.find(g => g.number === number) || {};
