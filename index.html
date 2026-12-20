@@ -1021,42 +1021,59 @@
         async function loadFullDivan() {
             const status = document.getElementById('divan-status');
             try {
-                const response = await fetch(
-                    GANJOOR_API + '/poems/search?PageNumber=1&PageSize=1000&poetId=2',
-                    { method: 'GET', mode: 'cors', cache: 'no-store' }
-                );
-                if (!response.ok) throw new Error('HTTP ' + response.status);
-                const payload = await response.json();
-                const rows = Array.isArray(payload) ? payload : (payload.items || payload.Items || payload.data || []);
-                const remote = rows.map(item => {
-                    const fullUrl = item.fullUrl || item.FullUrl || '';
-                    const match = fullUrl.match(/^\/?hafez\/ghazal\/sh(\d+)\/?$/i);
-                    if (!match) return null;
-                    const number = Number(match[1]);
-                    const verses = plainTextToVerses(item.plainText || item.PlainText || '');
-                    if (!number || !verses.length) return null;
-                    return {
-                        number,
-                        fullUrl: '/' + fullUrl.replace(/^\/+/, ''),
-                        matla: verses[0][0] || item.title || item.Title || ('غزل شماره ' + number),
-                        verses,
-                        interpretation: 'متن این غزل از گنجور دریافت شده است. برای این غزل تعبیر اختصاصی در برنامه ثبت نشده است.'
-                    };
-                }).filter(Boolean);
+                const allRows = [];
+                const seen = new Set();
 
-                if (!remote.length) throw new Error('No ghazals returned');
+                // Category 24 is Ganjoor's Hafez ghazal collection (not all works by the poet).
+                for (let page = 1; page <= 5; page++) {
+                    const url = GANJOOR_API + '/poems/search?PageNumber=' + page +
+                        '&PageSize=1000&catId=24';
+                    const response = await fetch(url, {
+                        method: 'GET', mode: 'cors', cache: 'no-store'
+                    });
+                    if (!response.ok) throw new Error('Ganjoor HTTP ' + response.status);
+                    const payload = await response.json();
+                    const rows = Array.isArray(payload) ? payload :
+                        (payload.items || payload.Items || payload.data || payload.Data || []);
+                    if (!Array.isArray(rows) || rows.length === 0) break;
+
+                    for (const item of rows) {
+                        const fullUrl = item.fullUrl || item.FullUrl || '';
+                        const match = fullUrl.match(/^\/?hafez\/ghazal\/sh(\d+)\/?$/i);
+                        if (!match) continue;
+                        const number = Number(match[1]);
+                        if (!number || seen.has(number)) continue;
+                        const verses = plainTextToVerses(item.plainText || item.PlainText || '');
+                        if (!verses.length) continue;
+                        seen.add(number);
+                        allRows.push({
+                            number,
+                            fullUrl: '/' + fullUrl.replace(/^\/+/, ''),
+                            matla: verses[0][0] || item.title || item.Title || ('غزل شماره ' + number),
+                            verses,
+                            interpretation: 'متن این غزل از گنجور دریافت شده است. برای این غزل تعبیر اختصاصی در برنامه ثبت نشده است.'
+                        });
+                    }
+                    if (rows.length < 1000) break;
+                }
+
+                allRows.sort((a, b) => a.number - b.number);
+                if (allRows.length !== 495) {
+                    throw new Error('Expected 495 Hafez ghazals; received ' + allRows.length);
+                }
+
                 const curated = new Map(HAFEZ_GHAZALS.map(g => [g.number, g]));
-                HAFEZ_GHAZALS = remote.map(g => {
+                HAFEZ_GHAZALS = allRows.map(g => {
                     const saved = curated.get(g.number);
                     return saved ? { ...g, interpretation: saved.interpretation } : g;
-                }).sort((a, b) => a.number - b.number);
+                });
 
                 renderDivanList(HAFEZ_GHAZALS);
                 renderBookmarksList();
-                if (status) status.textContent = toPersianDigits(HAFEZ_GHAZALS.length) + ' غزل در فهرست کامل دیوان حافظ';
+                if (status) status.textContent = 'تمام ۴۹۵ غزل دیوان حافظ بارگذاری شد';
             } catch (error) {
-                console.warn('Full Hafez divan could not be loaded:', error);
-                if (status) status.textContent = 'اتصال به گنجور برقرار نشد؛ فعلاً غزل‌های ذخیره‌شده نمایش داده می‌شوند.';
+                console.warn('Complete Hafez ghazal collection could not be loaded:', error);
+                if (status) status.textContent = 'دریافت هر ۴۹۵ غزل کامل نشد؛ اتصال اینترنت را بررسی و صفحه را دوباره باز کن.';
             }
         }
 
