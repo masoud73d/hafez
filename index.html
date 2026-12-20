@@ -545,6 +545,7 @@
         let isSpeaking = false;
         let isAudioPlaying = false;
         let audioFallbackActive = false;
+        let remoteTtsActive = false;
         let audioPlayer = null;
         let localObjectUrl = null;
         let speechQueue = [];
@@ -839,6 +840,7 @@
         function setupAudioEvents() {
             audioPlayer = document.getElementById('ghazal-audio');
             audioFallbackActive = false;
+            remoteTtsActive = false;
             isAudioPlaying = false;
             if (localObjectUrl) {
                 try { URL.revokeObjectURL(localObjectUrl); } catch (e) {}
@@ -848,31 +850,23 @@
 
             audioPlayer.addEventListener('loadedmetadata', () => {
                 const durEl = document.getElementById('audio-duration');
-                if (durEl && !isNaN(audioPlayer.duration)) {
-                    durEl.textContent = formatTimePersian(audioPlayer.duration);
-                }
+                if (durEl && Number.isFinite(audioPlayer.duration)) durEl.textContent = formatTimePersian(audioPlayer.duration);
             });
-
             audioPlayer.addEventListener('timeupdate', () => {
                 const curEl = document.getElementById('audio-current-time');
                 const seekBar = document.getElementById('audio-seek-bar');
                 if (curEl) curEl.textContent = formatTimePersian(audioPlayer.currentTime);
-                if (seekBar && audioPlayer.duration > 0) {
-                    seekBar.value = (audioPlayer.currentTime / audioPlayer.duration) * 100;
-                }
+                if (seekBar && audioPlayer.duration > 0) seekBar.value = (audioPlayer.currentTime / audioPlayer.duration) * 100;
             });
-
             audioPlayer.addEventListener('ended', () => {
+                if (remoteTtsActive) return;
                 isAudioPlaying = false;
                 updateAudioUI(false, 'پایان پخش');
                 const seekBar = document.getElementById('audio-seek-bar');
                 if (seekBar) seekBar.value = 0;
             });
-
             audioPlayer.addEventListener('error', () => {
-                if (isAudioPlaying) {
-                    fallbackToSpeech();
-                }
+                if (!remoteTtsActive && isAudioPlaying) fallbackToSpeech();
             });
         }
 
@@ -882,21 +876,14 @@
                 return;
             }
             if (!currentGhazal) return;
-            // پخش اصلی از موتور گفتار دستگاه انجام می‌شود؛ دیگر به فایل‌های صوتیِ غایب وابسته نیست.
-            audioFallbackActive = true;
-            startSpeechForText(buildPoemSpeechText(currentGhazal), 'در حال خواندن غزل');
+            startSpeechForText(buildPoemSpeechText(currentGhazal), 'در حال بارگذاری صدای غزل');
         }
 
         function fallbackToSpeech() {
             audioFallbackActive = true;
             isAudioPlaying = false;
-            const poemText = buildPoemSpeechText(currentGhazal);
-            if (!poemText) {
-                updateAudioUI(false, 'متن غزل در دسترس نیست');
-                showToast('متن غزل برای خواندن پیدا نشد.', true);
-                return;
-            }
-            startSpeechForText(poemText, 'در حال خواندن غزل');
+            updateAudioUI(false, 'فایل صوتی در دسترس نیست');
+            showToast('فایل صوتی این غزل در دسترس نیست.', true);
         }
 
         function seekAudio(value) {
@@ -925,16 +912,11 @@
         }
 
         function startSpeechForText(text, activeLabel) {
-            if (!('speechSynthesis' in window)) {
-                showToast('موتور گفتار این دستگاه در دسترس نیست.', true);
-                updateAudioUI(false, 'پخش صوتی پشتیبانی نمی‌شود');
+            const cleanedText = String(text || '').replace(/\\s+/g, ' ').trim();
+            if (!cleanedText || !audioPlayer) {
+                showToast('متن یا پخش‌کننده صوتی در دسترس نیست.', true);
                 return;
             }
-
-            const cleanedText = String(text || '').trim();
-            if (!cleanedText) return;
-
-            // بعضی دستگاه‌ها فهرست صداها را با تأخیر برمی‌گردانند؛ نبود صدای فارسی نباید مانع شروع شود.
             const chunks = splitTextIntoChunks(cleanedText, 150);
             if (!chunks.length) return;
 
@@ -942,53 +924,58 @@
             const sessionId = speechSessionId;
             speechQueue = chunks.slice();
             isSpeaking = true;
-            isAudioPlaying = false;
+            isAudioPlaying = true;
+            remoteTtsActive = true;
             updateAudioUI(true, activeLabel);
-
-            try { window.speechSynthesis.cancel(); } catch (e) {}
-
-            const speakNext = () => {
+            audioPlayer.pause();
+            audioPlayer.onended = () => {
                 if (sessionId !== speechSessionId || !isSpeaking) return;
                 if (!speechQueue.length) {
                     isSpeaking = false;
+                    isAudioPlaying = false;
+                    remoteTtsActive = false;
                     updateAudioUI(false, 'پایان خواندن غزل');
                     return;
                 }
-
-                const chunk = speechQueue.shift();
-                const utterance = new SpeechSynthesisUtterance(chunk);
-                utterance.lang = 'fa-IR';
-                utterance.rate = 0.88;
-                utterance.pitch = 1;
-                const persianVoice = getStrictPersianVoice();
-                if (persianVoice) utterance.voice = persianVoice;
-
-                utterance.onend = () => {
-                    if (sessionId !== speechSessionId) return;
-                    setTimeout(speakNext, 120);
-                };
-                utterance.onerror = (event) => {
-                    if (sessionId !== speechSessionId) return;
-                    isSpeaking = false;
-                    speechQueue = [];
-                    updateAudioUI(false, 'خطا در موتور گفتار');
-                    showToast('موتور گفتار دستگاه نتوانست متن را بخواند. موتور تبدیل متن به گفتار فارسی را در تنظیمات دستگاه فعال کن.', true);
-                };
-
-                try {
-                    window.speechSynthesis.speak(utterance);
-                } catch (e) {
-                    isSpeaking = false;
-                    speechQueue = [];
-                    updateAudioUI(false, 'خطا در شروع پخش');
-                    showToast('شروع پخش صوتی ناموفق بود.', true);
-                }
+                playNextRemoteTtsChunk(sessionId);
             };
+            audioPlayer.onerror = () => {
+                if (sessionId !== speechSessionId) return;
+                isSpeaking = false;
+                isAudioPlaying = false;
+                remoteTtsActive = false;
+                speechQueue = [];
+                updateAudioUI(false, 'خطا در دریافت صدای آنلاین');
+                showToast('دریافت صدای آنلاین ناموفق بود؛ اتصال اینترنت یا دسترسی به سرویس صوتی را بررسی کن.', true);
+            };
+            playNextRemoteTtsChunk(sessionId);
+        }
 
-            // بعضی WebViewها بعد از cancel صف گفتار را متوقف نگه می‌دارند.
-            setTimeout(() => {
-                if (sessionId === speechSessionId && isSpeaking) speakNext();
-            }, 180);
+        function playNextRemoteTtsChunk(sessionId) {
+            if (sessionId !== speechSessionId || !isSpeaking || !audioPlayer) return;
+            const chunk = speechQueue.shift();
+            if (!chunk) {
+                isSpeaking = false;
+                isAudioPlaying = false;
+                remoteTtsActive = false;
+                updateAudioUI(false, 'پایان خواندن غزل');
+                return;
+            }
+            const url = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=fa&q=' + encodeURIComponent(chunk);
+            audioPlayer.src = url;
+            audioPlayer.load();
+            const playResult = audioPlayer.play();
+            if (playResult && typeof playResult.catch === 'function') {
+                playResult.catch(() => {
+                    if (sessionId !== speechSessionId) return;
+                    isSpeaking = false;
+                    isAudioPlaying = false;
+                    remoteTtsActive = false;
+                    speechQueue = [];
+                    updateAudioUI(false, 'پخش آنلاین مسدود شد');
+                    showToast('گوشی پخش صدای آنلاین را مسدود کرد یا سرویس در دسترس نیست.', true);
+                });
+            }
         }
 
         function readInterpretationOnly() {
@@ -1000,10 +987,15 @@
         function stopAudioAndSpeech() {
             speechSessionId += 1;
             speechQueue = [];
+            remoteTtsActive = false;
             if (audioPlayer) {
                 try {
                     audioPlayer.pause();
+                    audioPlayer.removeAttribute('src');
+                    audioPlayer.load();
                     audioPlayer.currentTime = 0;
+                    audioPlayer.onended = null;
+                    audioPlayer.onerror = null;
                 } catch (e) {}
             }
             if ('speechSynthesis' in window) {
