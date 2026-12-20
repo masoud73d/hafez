@@ -1247,12 +1247,6 @@
                                 <span class="w-2 h-2 rounded-full bg-turquoise inline-block"></span>
                                 <h3 class="font-title text-lg">مفهوم غزل و برداشت فال</h3>
                             </div>
-                            <button onclick="readInterpretationOnly()" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-turquoise/15 hover:bg-turquoise/25 text-turquoise dark:text-turquoise-light border border-turquoise/25 text-[10px] font-bold transition-colors cursor-pointer">
-                                <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/>
-                                </svg>
-                                <span>خواندن تفسیر</span>
-                            </button>
                         </div>
                         <p class="text-[13px] text-lapis-dark/90 dark:text-parchment/90 leading-loose text-justify">
                             ${escapeHtml(ghazal.interpretation || 'برای این غزل هنوز خلاصه و برداشت اختصاصی ثبت نشده است.')}
@@ -1284,7 +1278,7 @@
         }
 
         /* =========================================================
-           توابع استخراج متن خالص شعر و تفسیر (بدون شماره، عنوان یا انگلیسی)
+           تابع استخراج متن خالص شعر (بدون شماره، عنوان یا انگلیسی)
            ========================================================= */
         function buildPoemSpeechText(poem) {
             if (!poem || !Array.isArray(poem.verses)) return '';
@@ -1301,11 +1295,6 @@
                 }
             });
             return lines.join(' ... ');
-        }
-
-        function buildTafsirSpeechText(poem) {
-            if (!poem) return '';
-            return String(poem.interpretation || '').trim();
         }
 
         function splitTextIntoChunks(text, maxLen = 180) {
@@ -1653,12 +1642,6 @@
                     console.warn('Hafez audio playback failed:', error);
                 });
             }
-        }
-
-        function readInterpretationOnly() {
-            if (!currentGhazal) return;
-            stopAudioAndSpeech();
-            startSpeechForText(buildTafsirSpeechText(currentGhazal), 'در حال خواندن تفسیر');
         }
 
         function stopAudioAndSpeech() {
